@@ -4,35 +4,57 @@ import QtBind
 import time
 
 pName = 'AutoWalk with Chat'
-pVersion = '1.3'
+pVersion = '1.5'
 pAuthor = '@simsekahmett'
-pUrl = 'https://github.com/simsekahmett'
 
 gui = QtBind.init(__name__, pName)
 
-# --- UI ---
-lbl = QtBind.createLabel(gui, "AutoWalk Plugin", 20, 10)
-lstLog = QtBind.createList(gui, 20, 35, 360, 270)
+# -----------------------------------------
+# UI LAYOUT (Yeni Düzen)
+# -----------------------------------------
 
-lblParty = QtBind.createLabel(gui, "Party Üyeleri:", 400, 10)
-cmbParty = QtBind.createCombobox(gui, 400, 30, 150, 20)
-btnRefresh = QtBind.createButton(gui, "btnRefresh_pressed", "Partiyi Yenile", 560, 30)
+# --- Elle isim ekle ---
+lblManual = QtBind.createLabel(gui, "Elle İsim Ekle:", 20, 10)
+txtManual = QtBind.createLineEdit(gui, "", 20, 30, 200, 20)
+btnManualAdd = QtBind.createButton(gui, "btnManualAdd_pressed", "Manuel Ekle", 230, 29)
 
-btnAdd = QtBind.createButton(gui, "btnAdd_pressed", "Ekle", 400, 60)
-lblAuth = QtBind.createLabel(gui, "Yetkili Oyuncular:", 400, 90)
-lstAuth = QtBind.createList(gui, 400, 120, 200, 130)
-btnRemove = QtBind.createButton(gui, "btnRemove_pressed", "Sil", 400, 270)
+# --- Party Üyeleri ---
+lblParty = QtBind.createLabel(gui, "Party Üyeleri:", 20, 65)
+cmbParty = QtBind.createCombobox(gui, 20, 85, 150, 20)
+btnRefresh = QtBind.createButton(gui, "btnRefresh_pressed", "Partiyi Yenile", 180, 85)
+btnAdd = QtBind.createButton(gui, "btnAdd_pressed", "Ekle", 280, 85)
+
+# --- Yetkili Oyuncular ---
+lblAuth = QtBind.createLabel(gui, "Yetkili Oyuncular:", 20, 120)
+lstAuth = QtBind.createList(gui, 20, 140, 280, 150)
+btnRemove = QtBind.createButton(gui, "btnRemove_pressed", "Sil", 310, 140)
+
+# --- Log ekranı ---
+lstLog = QtBind.createList(gui, 400, 30, 320, 260)
+
+# --- Durdur butonu ---
+btnStop = QtBind.createButton(gui, "btnStop_pressed", "DURDUR", 310, 280)
+QtBind.setEnabled(gui, btnStop, False)
+
+# -----------------------------------------
 
 authorized_players = []
+script_running = False
 
-# --- Yardımcı fonksiyonlar ---
+# -----------------------------------------
+# HELPER FUNCTIONS
+# -----------------------------------------
+
 def timestamp():
     return time.strftime("[%H:%M:%S] --- ")
 
 def log(msg):
     QtBind.append(gui, lstLog, msg)
 
-# --- Parti listesi yenile ---
+# -----------------------------------------
+# PARTY LIST FUNCTIONS
+# -----------------------------------------
+
 def refresh_party_list():
     QtBind.clear(gui, cmbParty)
     party = get_party()
@@ -50,9 +72,11 @@ def refresh_party_list():
 def btnRefresh_pressed():
     refresh_party_list()
 
-# --- Yetkili oyuncu ekle ---
+# -----------------------------------------
+# AUTHORIZED PLAYER ADD/REMOVE
+# -----------------------------------------
+
 def btnAdd_pressed():
-    global authorized_players
     sel = QtBind.text(gui, cmbParty)
 
     if sel and sel not in authorized_players:
@@ -62,39 +86,68 @@ def btnAdd_pressed():
     else:
         log(timestamp() + "Seçili oyuncu geçersiz ya da zaten ekli.")
 
-# --- Yetkili oyuncu sil ---
+def btnManualAdd_pressed():
+    name = QtBind.text(gui, txtManual).strip()
+
+    if not name:
+        log(timestamp() + "İsim alanı boş.")
+        return
+
+    if name in authorized_players:
+        log(timestamp() + f"'{name}' zaten listede.")
+        return
+
+    authorized_players.append(name)
+    QtBind.append(gui, lstAuth, name)
+
+    log(timestamp() + f"'{name}' manuel olarak yetkili listesine eklendi.")
+    QtBind.setText(gui, txtManual, "")
+
 def btnRemove_pressed():
     index = QtBind.currentIndex(gui, lstAuth)
 
     if index < 0:
-        log(timestamp() + "Listeden silmek için bir oyuncu seçin.")
+        log(timestamp() + "Silmek için seçim yap.")
         return
 
     items = QtBind.getItems(gui, lstAuth)
-
-    if not items or index >= len(items):
-        log(timestamp() + "Liste hatası: index geçersiz.")
-        return
-
     player = items[index]
 
     if player in authorized_players:
         authorized_players.remove(player)
 
     QtBind.removeAt(gui, lstAuth, index)
+    log(timestamp() + f"'{player}' listeden çıkarıldı.")
 
-    log(timestamp() + f"'{player}' yetkili listeden çıkarıldı.")
+# -----------------------------------------
+# LOCATIONS
+# -----------------------------------------
 
-# --- Lokasyonlar ---
 locations = {
     'dw':     (26265, 3496, 2081, 0),
     'jg':     (25000, 6506, 1006, 0),
     'bandit': (23712, 4845, 143, 0)
 }
 
-# --- Chat command handler ---
+# -----------------------------------------
+# STOP SCRIPT
+# -----------------------------------------
+
+def btnStop_pressed():
+    global script_running
+
+    if script_running:
+        stop_script()
+        script_running = False
+        QtBind.setEnabled(gui, btnStop, False)
+        log(timestamp() + "Script durduruldu.")
+
+# -----------------------------------------
+# CHAT COMMAND HANDLER
+# -----------------------------------------
+
 def handle_chat(t, player, msg):
-    global authorized_players
+    global script_running
 
     if msg is None:
         return
@@ -103,8 +156,15 @@ def handle_chat(t, player, msg):
         return
 
     msgLower = msg.lower().strip()
+    
+    # STOP WALK komutu
+    if msgLower == "stop walk":
+        stop_script()
+        log(timestamp() + f"{player} komutu: Yürüyüş durduruldu.")
+        QtBind.setEnabled(gui, btnStop, False)
+        return
 
-    # WALK komutu
+    # WALK command
     if msgLower.startswith("walk "):
         region = msgLower.split(" ", 1)[1].strip()
 
@@ -122,15 +182,18 @@ def handle_chat(t, player, msg):
             script = '\n'.join(generate_script(r, x, y, z))
             start_script(script)
 
+            script_running = True
+            QtBind.setEnabled(gui, btnStop, True)
+
             log(timestamp() + f"Gidiliyor → {zoneName} : {x},{y},{z}")
+
         else:
-            log(timestamp() + f"Hata: '{region}' adında bir lokasyon yok.")
+            log(timestamp() + f"Hata: '{region}' adında lokasyon yok.")
 
-    # TEST komutu
-    if msgLower.startswith("test "):
-        log(timestamp() + f"{player} komutu: {msg}")
+# -----------------------------------------
+# EVENT HANDLER
+# -----------------------------------------
 
-# --- Event handler ---
 def handle_event(event, data):
     if event in ("joined_party", "left_party", "kicked_party"):
         refresh_party_list()
@@ -141,6 +204,9 @@ def handle_event(event, data):
 def event_handle(event, data):
     handle_event(event, data)
 
-# --- Başlangıç ---
+# -----------------------------------------
+# INIT
+# -----------------------------------------
+
 refresh_party_list()
 log(timestamp() + "Plugin yüklendi: AutoWalk v" + pVersion)
